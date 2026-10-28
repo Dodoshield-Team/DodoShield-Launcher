@@ -39,6 +39,7 @@ mac:
 # Linux Configuration
 linux: 
   target: 'AppImage'
+  artifactName: 'DodoShield-Launcher-${version}.${ext}'
   maintainer: 'DodoShield'
   vendor: 'DodoShield'
   synopsis: 'DodoShield Minecraft Launcher'

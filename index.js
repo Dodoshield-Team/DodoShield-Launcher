@@ -58,7 +58,8 @@ function initAutoUpdater(event, data) {
 // Near-instant update detection while the launcher is open: poll the tiny latest.yml
 // (HEAD request, ~200 bytes) every 30 s and only run the real update check when its
 // ETag/Last-Modified changes. Also re-check whenever the window regains focus.
-const UPDATE_FEED_URL = 'https://launcher.dodoshield.com/updates/latest.yml'
+// Each platform has its own feed file (electron-builder writes latest-linux.yml for the AppImage).
+const UPDATE_FEED_URL = 'https://launcher.dodoshield.com/updates/' + (process.platform === 'linux' ? 'latest-linux.yml' : 'latest.yml')
 let updateFeedTag = null
 let updateFeedTimer
 function startUpdateFeedWatch(sender) {
