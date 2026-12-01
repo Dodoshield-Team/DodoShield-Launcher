@@ -40,8 +40,10 @@
                         <span id="landingPlayerLabel"><%- lang('landing.serverStatus') %></span>
                         <span id="player_count"><%- lang('landing.serverStatusPlaceholder') %></span>
                     </span>
-                    <span class="metaSep">·</span>
+                    <span class="metaSep" id="serverStatusSep">·</span>
                     <span id="packMcVersion">MC —</span>
+                    <span class="metaSep" id="pcProfileSep" style="display: none;">·</span>
+                    <button id="pcProfileChip" style="display: none;" title="Змінити профіль ПК"></button>
                 </div>
                 <div id="updateSlot"><button id="updateNowButton" style="display: none;"></button></div>
                 <div id="launch_content">

@@ -1136,9 +1136,42 @@ function animateSettingsTabRefresh(){
 }
 
 /**
+ * PC profile block on the Mods tab (only for packs that have profiles).
+ */
+async function resolvePcProfileForUI(){
+    const container = document.getElementById('settingsPcProfileContainer')
+    const serv = (await DistroAPI.getDistribution()).getServerById(ConfigManager.getSelectedServer())
+    const profiles = serv != null && PcProfiles.hasProfiles(serv) ? await getPcProfiles(serv) : null
+    if(profiles == null){
+        container.style.display = 'none'
+        return
+    }
+    const profile = PcProfiles.getSelectedProfile(serv.rawServer.id, profiles)
+    document.getElementById('settingsPcProfileName').textContent = 'Профіль ПК: ' + (profile != null ? profile.name : 'ще не вибрано')
+    container.style.display = ''
+}
+
+document.getElementById('settingsPcProfileButton').addEventListener('click', async e => {
+    e.target.blur()
+    const serv = (await DistroAPI.getDistribution()).getServerById(ConfigManager.getSelectedServer())
+    if(serv == null) return
+    const profiles = await getPcProfiles(serv, true)
+    if(profiles == null) return
+    const chosen = await promptPcProfile(serv, profiles, true)
+    if(chosen == null) return
+    // Show the profile's mods and memory right away; the rest is applied on launch.
+    PcProfiles.applyModSelection(serv, profiles)
+    ConfigManager.save()
+    await prepareModsTab()
+    await prepareJavaTab()
+    refreshPcProfileChip(serv)
+})
+
+/**
  * Prepare the Mods tab for display.
  */
 async function prepareModsTab(first){
+    await resolvePcProfileForUI()
     await resolveModsForUI()
     await resolveDropinModsForUI()
     await resolveShaderpacksForUI()

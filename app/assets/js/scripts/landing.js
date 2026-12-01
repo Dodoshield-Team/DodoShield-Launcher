@@ -30,6 +30,7 @@ const fs                      = require('fs-extra')
 const NBT                     = require('./assets/js/nbt')
 const DiscordWrapper          = require('./assets/js/discordwrapper')
 const ProcessBuilder          = require('./assets/js/processbuilder')
+const PcProfiles              = require('./assets/js/pcprofiles')
 
 // Launch Elements
 const launch_content          = document.getElementById('launch_content')
@@ -56,6 +57,7 @@ launcherVersionLabel.innerHTML = Lang.queryJS('landing.footer.launcherVersion', 
  */
 function updatePackHeader(serv){
     if(serv == null){
+        refreshPcProfileChip(null)
         packTitle.innerHTML = Lang.queryJS('landing.selectedServer.noSelection')
         packMcVersion.innerHTML = 'MC —'
         javaRamLabel.innerHTML = ''
@@ -63,6 +65,11 @@ function updatePackHeader(serv){
     }
     packTitle.innerHTML = serv.rawServer.name
     packMcVersion.innerHTML = 'MC ' + serv.rawServer.minecraftVersion
+    // Packs without a server of their own (address "") show no online status.
+    const hasServer = !!serv.rawServer.address
+    document.getElementById('server_status_wrapper').style.display = hasServer ? '' : 'none'
+    document.getElementById('serverStatusSep').style.display = hasServer ? '' : 'none'
+    refreshPcProfileChip(serv)
     const java = serv.effectiveJavaOptions != null ? serv.effectiveJavaOptions.suggestedMajor : null
     javaRamLabel.innerHTML = Lang.queryJS('landing.footer.javaRam', {
         java: java != null ? java : '—',
@@ -85,6 +92,132 @@ function ramLabel(raw){
 }
 
 const loggerLanding = LoggerUtil.getLogger('Landing')
+
+/* PC profiles ("Профіль ПК") */
+
+const pcProfileChip = document.getElementById('pcProfileChip')
+const pcProfileSep = document.getElementById('pcProfileSep')
+// Last loaded profile file per server id.
+const pcProfilesCache = {}
+
+async function getPcProfiles(serv, refresh = false){
+    const id = serv.rawServer.id
+    if(refresh || pcProfilesCache[id] === undefined){
+        const data = await PcProfiles.loadProfiles(serv)
+        if(data != null || pcProfilesCache[id] === undefined){
+            pcProfilesCache[id] = data
+        }
+    }
+    return pcProfilesCache[id]
+}
+
+/**
+ * Show the selected PC profile next to the Minecraft version, for packs that have profiles.
+ *
+ * @param {HeliosServer} serv The selected server, null when nothing is selected.
+ */
+async function refreshPcProfileChip(serv){
+    const hide = () => {
+        pcProfileChip.style.display = 'none'
+        pcProfileSep.style.display = 'none'
+    }
+    if(serv == null || !PcProfiles.hasProfiles(serv)){
+        hide()
+        return
+    }
+    const profiles = await getPcProfiles(serv)
+    if(ConfigManager.getSelectedServer() !== serv.rawServer.id){
+        return
+    }
+    if(profiles == null){
+        hide()
+        return
+    }
+    const profile = PcProfiles.getSelectedProfile(serv.rawServer.id, profiles)
+    pcProfileChip.textContent = 'Профіль ПК: ' + (profile != null ? profile.name.toLowerCase() : 'не вибрано')
+    pcProfileChip.style.display = ''
+    pcProfileSep.style.display = ''
+}
+
+pcProfileChip.onclick = async e => {
+    e.currentTarget.blur()
+    if(gameRunning) return
+    const serv = (await DistroAPI.getDistribution()).getServerById(ConfigManager.getSelectedServer())
+    if(serv == null) return
+    const profiles = await getPcProfiles(serv, true)
+    if(profiles == null) return
+    await promptPcProfile(serv, profiles, true)
+    refreshPcProfileChip(serv)
+}
+
+/**
+ * Ask which kind of computer the player has. Resolves with the chosen profile id,
+ * or null when the player cancelled (only possible when cancellable).
+ *
+ * @param {HeliosServer} serv The pack.
+ * @param {Object} profiles Its profile file.
+ * @param {boolean} cancellable Whether the dialog can be closed without choosing.
+ */
+async function promptPcProfile(serv, profiles, cancellable){
+    let gpuInfo = null
+    try {
+        gpuInfo = await remote.app.getGPUInfo('complete')
+    } catch (err) {
+        loggerLanding.warn('Could not read GPU info.', err)
+    }
+    const hw = await PcProfiles.recommendProfile(gpuInfo)
+    const current = PcProfiles.getSelectedProfile(serv.rawServer.id, profiles)
+    const recommended = PcProfiles.getProfileById(profiles, hw.recommended)
+    let selected = current?.id || recommended?.id || profiles.default || profiles.profiles[0].id
+
+    document.getElementById('pcProfileHw').textContent = 'Ваш ПК: ' + hw.summary
+    const list = document.getElementById('pcProfileOptions')
+    list.innerHTML = ''
+    for(const p of profiles.profiles){
+        const btn = document.createElement('button')
+        btn.className = 'pcProfileOption'
+        btn.setAttribute('profile', p.id)
+        if(p.id === selected) btn.setAttribute('selected', '')
+        const name = document.createElement('span')
+        name.className = 'pcProfileOptionName'
+        name.textContent = p.name
+        btn.appendChild(name)
+        if(p.description){
+            const desc = document.createElement('span')
+            desc.className = 'pcProfileOptionDesc'
+            desc.textContent = p.description
+            btn.appendChild(desc)
+        }
+        if(recommended != null && p.id === recommended.id){
+            const badge = document.createElement('span')
+            badge.className = 'pcProfileBadge'
+            badge.textContent = 'Рекомендовано'
+            btn.appendChild(badge)
+        }
+        btn.onclick = () => {
+            selected = p.id
+            for(const el of list.querySelectorAll('.pcProfileOption')){
+                el.toggleAttribute('selected', el.getAttribute('profile') === selected)
+            }
+        }
+        btn.ondblclick = () => document.getElementById('pcProfileConfirm').click()
+        list.appendChild(btn)
+    }
+    document.getElementById('pcProfileCancelWrapper').style.display = cancellable ? '' : 'none'
+
+    return new Promise(resolve => {
+        document.getElementById('pcProfileConfirm').onclick = () => {
+            PcProfiles.selectProfile(serv, profiles, selected)
+            toggleOverlay(false, cancellable, 'pcProfileContent')
+            resolve(selected)
+        }
+        document.getElementById('pcProfileCancel').onclick = () => {
+            toggleOverlay(false, cancellable, 'pcProfileContent')
+            resolve(null)
+        }
+        toggleOverlay(true, cancellable, 'pcProfileContent')
+    })
+}
 
 /* Launch Progress Wrapper Functions */
 
@@ -327,6 +460,9 @@ const refreshMojangStatuses = async function(){
 const refreshServerStatus = async (fade = false) => {
     loggerLanding.info('Refreshing Server Status')
     const serv = (await DistroAPI.getDistribution()).getServerById(ConfigManager.getSelectedServer())
+    if(serv == null || !serv.rawServer.address){
+        return
+    }
 
     let pLabel = Lang.queryJS('landing.serverStatus.server')
     let pVal = Lang.queryJS('landing.serverStatus.offline')
@@ -630,6 +766,16 @@ async function dlAsync(login = true) {
         }
     }
 
+    // Packs with PC profiles: the first launch asks which computer this is.
+    let pcProfiles = null
+    if(PcProfiles.hasProfiles(serv)){
+        pcProfiles = await getPcProfiles(serv, true)
+        if(pcProfiles != null && PcProfiles.getSelectedProfile(serv.rawServer.id, pcProfiles) == null){
+            await promptPcProfile(serv, pcProfiles, false)
+            refreshPcProfileChip(serv)
+        }
+    }
+
     setLaunchDetails(Lang.queryJS('landing.dlAsync.pleaseWait'))
     toggleLaunchArea(true)
     setLaunchPercentage(0, 100)
@@ -696,6 +842,15 @@ async function dlAsync(login = true) {
     fullRepairModule.destroyReceiver()
 
     setLaunchDetails(Lang.queryJS('landing.dlAsync.preparingToLaunch'))
+
+    if(pcProfiles != null){
+        try {
+            const applied = PcProfiles.applyProfile(serv, pcProfiles)
+            loggerLaunchSuite.info(`PC profile: ${applied.id}`)
+        } catch (err) {
+            loggerLaunchSuite.error('Could not apply the PC profile.', err)
+        }
+    }
 
     const mojangIndexProcessor = new MojangIndexProcessor(
         ConfigManager.getCommonDirectory(),

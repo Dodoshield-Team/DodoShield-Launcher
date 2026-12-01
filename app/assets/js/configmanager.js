@@ -99,6 +99,7 @@ const DEFAULT_CONFIG = {
     selectedAccount: null,
     authenticationDatabase: {},
     modConfigurations: [],
+    pcProfiles: {},
     javaConfig: {}
 }
 
@@ -503,6 +504,27 @@ exports.setModConfiguration = function(serverid, configuration){
         }
     }
     cfgs.push(configuration)
+}
+
+/**
+ * Get the PC profile ('low', 'medium', 'high', ...) the player picked for a pack.
+ *
+ * @param {string} serverid The server id.
+ * @returns {string | null} The profile id, null if none was picked yet.
+ */
+exports.getPcProfile = function(serverid){
+    return config.pcProfiles?.[serverid] ?? null
+}
+
+/**
+ * Set the PC profile of a pack.
+ *
+ * @param {string} serverid The server id.
+ * @param {string} profileId The profile id.
+ */
+exports.setPcProfile = function(serverid, profileId){
+    if(config.pcProfiles == null) config.pcProfiles = {}
+    config.pcProfiles[serverid] = profileId
 }
 
 // User Configurable Settings
